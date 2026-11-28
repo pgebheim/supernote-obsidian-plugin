@@ -9,6 +9,7 @@ import { ErrorModal } from './ErrorModal';
 import { PdfBuildWorkerMessage, PdfBuildWorkerResponse } from './pdfBuild.worker';
 import PdfBuildWorker from 'pdfBuild.worker';
 import { ImageConverter, pageMayNeedRasterOverlay, terminateSharedWorkerPool } from './render/imageConverter';
+import { setSqlWasmBytesProvider } from './render/sqlWasm';
 // Side-effect import: registers <supernote-viewer> (customElements.define)
 // - see SupernoteEmbed below, which is now a thin wrapper around it rather
 // than its own separate rendering implementation.
@@ -1160,6 +1161,21 @@ export default class SupernotePlugin extends Plugin {
 	async onload() {
         // Install polyfills before any other code runs
         installAtPolyfill();
+
+		// sql.js's wasm ships as a separate release asset (see
+		// src/render/sqlWasm.ts's header for why it isn't bundled). slice()
+		// hands out a fresh copy per call: the atelier worker client
+		// transfers the buffer it gets to the worker, which would detach a
+		// shared cached one.
+		setSqlWasmBytesProvider(async () => {
+			const path = `${this.manifest.dir}/sql-wasm.wasm`;
+			if (!(await this.app.vault.adapter.exists(path))) {
+				throw new Error(
+					`Missing ${path} - it ships with the plugin release; reinstall the plugin to restore it.`,
+				);
+			}
+			return (await this.app.vault.adapter.readBinary(path)).slice(0);
+		});
 
 		await this.loadSettings();
 		vw = new VaultWriter(this.app, this.settings, this.pageTextProcessors);
